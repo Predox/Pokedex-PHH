@@ -9,6 +9,7 @@ import {
   SUPPORT_ITEM_IDS,
   TEAM_LIMIT,
   type AbsoluteSaveData,
+  type ActiveMegaForm,
   type CampaignPokemonInstance,
   type CampaignProgressState,
   type DailyEncounterState,
@@ -83,6 +84,41 @@ function sanitizeBlockedMoveIds(raw: unknown): number[] {
         .map((value) => Math.floor(value)),
     ),
   )
+}
+
+function sanitizeMegaEnergy(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') {
+    return {}
+  }
+
+  const energy: Record<string, number> = {}
+  Object.entries(raw as Record<string, unknown>).forEach(([key, value]) => {
+    const speciesId = Math.max(1, Math.floor(Number(key)))
+    const amount = Math.max(0, Math.floor(Number(value)))
+    if (Number.isFinite(speciesId) && Number.isFinite(amount) && amount > 0) {
+      energy[String(speciesId)] = amount
+    }
+  })
+  return energy
+}
+
+function sanitizeActiveMegaForm(raw: unknown): ActiveMegaForm | null {
+  if (!raw || typeof raw !== 'object') {
+    return null
+  }
+
+  const entry = raw as Partial<ActiveMegaForm>
+  const id = Math.max(1, Math.floor(Number(entry.id)))
+  if (!Number.isFinite(id) || typeof entry.name !== 'string' || !entry.name) {
+    return null
+  }
+
+  return {
+    id,
+    name: entry.name,
+    displayName: String(entry.displayName ?? entry.name),
+    spriteUrl: String(entry.spriteUrl ?? ''),
+  }
 }
 
 function buildDefaultInventory(): InventoryState {
@@ -209,6 +245,8 @@ function sanitizeInstance(raw: Partial<CampaignPokemonInstance> | null | undefin
           })
           .filter((entry): entry is CampaignPokemonInstance['pendingMoveOffers'][number] => Boolean(entry))
       : [],
+    megaEvolutionCount: Math.max(0, Math.floor(raw.megaEvolutionCount ?? 0)),
+    activeMegaForm: sanitizeActiveMegaForm(raw.activeMegaForm),
   }
 }
 
@@ -288,6 +326,7 @@ function getDefaultSaveData(dateKey: string): AbsoluteSaveData {
     inventory: buildDefaultInventory(),
     campaign: getDefaultCampaignProgress(),
     dailyEncounterState: getDefaultEncounterState(dateKey),
+    megaEnergyBySpecies: {},
   }
 }
 
@@ -314,6 +353,7 @@ function sanitizeSave(raw: unknown, dateKey: string): AbsoluteSaveData {
     inventory: sanitizeInventory(parsed.inventory),
     campaign: sanitizeCampaignProgress(parsed.campaign),
     dailyEncounterState: sanitizeEncounterState(parsed.dailyEncounterState, dateKey),
+    megaEnergyBySpecies: sanitizeMegaEnergy(parsed.megaEnergyBySpecies),
   }
 }
 
@@ -555,6 +595,25 @@ export function addInventoryItem(itemId: InventoryItemId, amount: number): Absol
       [itemId]: current.inventory[itemId] + safeAmount,
     },
   }))
+}
+
+export function addMegaEnergyForSpecies(speciesId: number, amount: number): AbsoluteSaveData {
+  const safeSpeciesId = Math.max(1, Math.floor(speciesId))
+  const safeAmount = Math.max(0, Math.floor(amount))
+  if (safeAmount <= 0) {
+    return loadAbsoluteSave()
+  }
+
+  return updateAbsoluteSave((current) => {
+    const key = String(safeSpeciesId)
+    return {
+      ...current,
+      megaEnergyBySpecies: {
+        ...current.megaEnergyBySpecies,
+        [key]: (current.megaEnergyBySpecies[key] ?? 0) + safeAmount,
+      },
+    }
+  })
 }
 
 export function consumeInventoryItem(itemId: InventoryItemId, amount = 1): { ok: boolean; save: AbsoluteSaveData } {

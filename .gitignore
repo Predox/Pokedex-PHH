@@ -28,10 +28,9 @@ playwright-report
 *.sln
 *.sw?
 
-# Deep zoom tiles gerados localmente (mapa grande)
+# Assets locais grandes removidos da interface
 public/fullmap.png
-public/worldmap/fullmap.dzi
-public/worldmap/fullmap_files/
+public/worldmap/
 
 # Evidencias e anotacoes locais
 *-validation.png

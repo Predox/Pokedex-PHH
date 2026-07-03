@@ -8,8 +8,10 @@ import {
   type CSSProperties,
   type DragEvent,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import {
+  addMegaEnergyForSpecies,
   addInventoryItem,
   addPartyInstance,
   addPokemonInstance,
@@ -28,11 +30,13 @@ import {
   removePartyInstance,
   replacePokemonInstance,
   setPartyInstanceIds,
+  updateAbsoluteSave,
   updateCampaignProgress,
 } from '../../services/absoluteSave'
 import { getTypeEffectiveness, withInitialCooldown } from '../../services/battleEngine'
 import {
   createCampaignBattleState,
+  buildCampaignMoveSet,
   createCampaignRuntimePokemon,
   resolveCampaignEnemyAction,
   resolveCampaignPlayerAction,
@@ -61,8 +65,10 @@ import {
 import {
   getAllPokemonCatalog,
   getItemCatalogEntry,
+  getMegaPokemonCandidatesByType,
   getPokemonBattleSeed,
   getPokemonDetail,
+  getPokemonMegaTransformOptions,
   getPokemonNamesByType,
   getTypeDamageRelations,
 } from '../../services/pokeApi'
@@ -83,7 +89,7 @@ import {
 } from '../../types/game'
 import type { CampaignBattleState, CampaignRuntimePokemon } from '../../types/campaign'
 import type { TypeDamageRelations } from '../../types/battle'
-import type { PokemonCatalogItem, PokemonDetail } from '../../types/pokemon'
+import type { PokemonCatalogItem, PokemonDetail, PokemonTransformOption } from '../../types/pokemon'
 
 const STARTER_SET = new Set<number>(STARTER_SPECIES_IDS)
 
@@ -97,6 +103,11 @@ const GYM_CONFIG = [
   { name: 'Cinnabar', leader: 'Blaine', type: 'fire', enemyCount: 5, levelOffset: 13, xpReward: 226 },
   { name: 'Viridian', leader: 'Giovanni', type: 'ground', enemyCount: 6, levelOffset: 15, xpReward: 270 },
 ] as const
+
+const MEGA_INITIAL_COST = 200
+const MEGA_REPEAT_COSTS = [60, 45, 30] as const
+const MEGA_GYM_REWARD_BASE = 110
+const MEGA_GYM_REWARD_STEP = 20
 
 const TRAINING_REWARD_TABLE: RewardRoll[] = [
   { itemId: 'poke-ball', amount: 2, weight: 60 },
@@ -235,6 +246,7 @@ type BoxRosterFilter = 'all' | 'party' | 'box'
 type BoxLevelFilter = (typeof BOX_LEVEL_OPTIONS)[number]['value']
 type BoxRarityFilter = (typeof BOX_RARITY_OPTIONS)[number]['value']
 type BoxSortKey = (typeof BOX_SORT_OPTIONS)[number]['value']
+type BattleAnimationSpeed = 1 | 2 | 3
 type RetroIconName =
   | 'dex'
   | 'battle'
@@ -279,6 +291,18 @@ interface CampaignBattleSession {
   resultApplied: boolean
   resultText: string | null
   rewardItems: EncounterRewardItem[]
+  megaEnergyReward: MegaEnergyReward | null
+}
+
+interface MegaEnergyReward {
+  speciesId: number
+  speciesDisplayName: string
+  amount: number
+}
+
+interface CampaignEnemyTeamResult {
+  team: CampaignRuntimePokemon[]
+  megaEnergyReward: MegaEnergyReward | null
 }
 
 interface RewardModalState {
@@ -288,6 +312,7 @@ interface RewardModalState {
 
 type BattleUsableItemId = 'potion' | 'super-potion' | 'revive'
 
+const BATTLE_ANIMATION_SPEEDS = [1, 2, 3] as const
 const habitatImageUrlCache = new Map<string, Promise<string | null>>()
 
 function clamp(value: number, min: number, max: number): number {
@@ -299,6 +324,17 @@ function hpPercent(currentHp: number, maxHp: number): number {
     return 0
   }
   return clamp((currentHp / maxHp) * 100, 0, 100)
+}
+
+function getMegaEvolutionCost(megaEvolutionCount: number): number {
+  if (megaEvolutionCount <= 0) {
+    return MEGA_INITIAL_COST
+  }
+  return MEGA_REPEAT_COSTS[Math.min(megaEvolutionCount - 1, MEGA_REPEAT_COSTS.length - 1)] ?? 30
+}
+
+function getGymMegaEnergyReward(gymIndex: number): number {
+  return MEGA_GYM_REWARD_BASE + Math.max(0, Math.floor(gymIndex)) * MEGA_GYM_REWARD_STEP
 }
 
 function shuffle<T>(values: T[]): T[] {
@@ -890,6 +926,7 @@ export function CampaignPage() {
   const [selectedUtilityInstanceId, setSelectedUtilityInstanceId] = useState<string | null>(null)
   const [moveOfferInstanceId, setMoveOfferInstanceId] = useState<string | null>(null)
   const [thirdPersonBattleView, setThirdPersonBattleView] = useState(true)
+  const [battleAnimationSpeed, setBattleAnimationSpeed] = useState<BattleAnimationSpeed>(1)
   const [battleTurnBusy, setBattleTurnBusy] = useState(false)
   const [draggedBattleItemId, setDraggedBattleItemId] = useState<BattleUsableItemId | null>(null)
   const [battleItemDropTargetId, setBattleItemDropTargetId] = useState<string | null>(null)
@@ -906,6 +943,7 @@ export function CampaignPage() {
     enemy: null,
   })
   const [battleHabitatByType, setBattleHabitatByType] = useState<Record<string, string | null>>({})
+  const [megaOptionsBySpecies, setMegaOptionsBySpecies] = useState<Record<number, PokemonTransformOption[]>>({})
   const [rewardModal, setRewardModal] = useState<RewardModalState | null>(null)
   const [partyDragInstanceId, setPartyDragInstanceId] = useState<string | null>(null)
   const [partyPreviewOrder, setPartyPreviewOrder] = useState<string[] | null>(null)
@@ -929,6 +967,47 @@ export function CampaignPage() {
   const activeMoveOfferDetail = moveOfferInstance
     ? detailCacheRef.current[moveOfferInstance.speciesId] ?? null
     : null
+  const battleAnimationStyle = useMemo(
+    () =>
+      ({
+        '--battle-windup-duration': `${110 / battleAnimationSpeed}ms`,
+        '--battle-dash-duration': `${170 / battleAnimationSpeed}ms`,
+      }) as CSSProperties,
+    [battleAnimationSpeed],
+  )
+
+  useEffect(() => {
+    const missingSpeciesIds = Array.from(new Set(boxInstances.map((instance) => instance.speciesId)))
+      .filter((speciesId) => !megaOptionsBySpecies[speciesId])
+      .slice(0, 8)
+
+    if (missingSpeciesIds.length === 0) {
+      return
+    }
+
+    let cancelled = false
+    void Promise.all(
+      missingSpeciesIds.map(async (speciesId) => [
+        speciesId,
+        await getPokemonMegaTransformOptions(speciesId),
+      ] as const),
+    ).then((entries) => {
+      if (cancelled) {
+        return
+      }
+      setMegaOptionsBySpecies((current) => {
+        const next = { ...current }
+        entries.forEach(([speciesId, options]) => {
+          next[speciesId] = options
+        })
+        return next
+      })
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [boxInstances, megaOptionsBySpecies])
   const lootboxActionLabel = activeEncounter
     ? activeEncounter.status === 'active'
       ? 'Retomar encontro'
@@ -1442,9 +1521,10 @@ export function CampaignPage() {
     async (instances: CampaignPokemonInstance[]) => {
       return Promise.all(
         instances.map(async (instance) => {
+          const battleSpecies = instance.activeMegaForm?.name ?? instance.speciesId
           const [seed, detail] = await Promise.all([
-            getPokemonBattleSeed(instance.speciesId),
-            ensurePokemonDetail(instance.speciesId),
+            getPokemonBattleSeed(battleSpecies),
+            ensurePokemonDetail(battleSpecies),
           ])
           void warmBattleVisuals(detail)
           const runtime = createCampaignRuntimePokemon(
@@ -1454,7 +1534,7 @@ export function CampaignPage() {
             },
             toPokemonProgress(instance),
             withInitialCooldown(instance.currentMoveSet),
-            1,
+            instance.activeMegaForm ? 1.03 : 1,
             instance.instanceId,
           )
           runtime.currentHp = runtime.maxHp
@@ -1472,7 +1552,7 @@ export function CampaignPage() {
       gymIndex?: number
       enemyCount?: number
       type?: string
-    }) => {
+    }): Promise<CampaignEnemyTeamResult> => {
       if (input.kind === 'training') {
         const source = catalog[Math.floor(Math.random() * catalog.length)] ?? catalog[0]
         if (!source) {
@@ -1497,15 +1577,19 @@ export function CampaignPage() {
           1,
         )
         runtime.currentHp = runtime.maxHp
-        return [runtime]
+        return { team: [runtime], megaEnergyReward: null }
       }
 
       const typeName = input.type ?? 'normal'
       const pokemonNames = Array.from(await getPokemonNamesByType(typeName))
-      const chosenNames = shuffle(pokemonNames).slice(0, input.enemyCount ?? 3)
+        .filter((name) => !name.includes('-mega') && !name.includes('-gmax'))
+      const megaCandidates = await getMegaPokemonCandidatesByType(typeName)
+      const chosenMega = shuffle(megaCandidates)[0] ?? null
+      const regularEnemyCount = Math.max(1, (input.enemyCount ?? 3) - (chosenMega ? 1 : 0))
+      const chosenNames = shuffle(pokemonNames).slice(0, regularEnemyCount)
       const enemyLevel = clamp(input.referenceLevel + (input.gymIndex ?? 0) + 2, 3, 50)
 
-      return Promise.all(
+      const regularTeam = await Promise.all(
         chosenNames.map(async (name) => {
           const [seed, detail] = await Promise.all([
             getPokemonBattleSeed(name),
@@ -1528,6 +1612,33 @@ export function CampaignPage() {
           return runtime
         }),
       )
+
+      if (!chosenMega) {
+        return { team: regularTeam, megaEnergyReward: null }
+      }
+
+      const [megaSeed, megaDetail] = await Promise.all([
+        getPokemonBattleSeed(chosenMega.name),
+        ensurePokemonDetail(chosenMega.name),
+      ])
+      void warmBattleVisuals(megaDetail)
+      const megaMoves = await buildCampaignMoveSet(megaSeed.moveResources)
+      const megaRuntime = createCampaignRuntimePokemon(
+        megaSeed,
+        buildLevelProgress(clamp(enemyLevel + 2, 3, 50)),
+        megaMoves,
+        1.08 + (input.gymIndex ?? 0) * 0.04,
+      )
+      megaRuntime.currentHp = megaRuntime.maxHp
+
+      return {
+        team: [...regularTeam, megaRuntime],
+        megaEnergyReward: {
+          speciesId: chosenMega.speciesId,
+          speciesDisplayName: chosenMega.speciesDisplayName,
+          amount: getGymMegaEnergyReward(input.gymIndex ?? 0),
+        },
+      }
     },
     [catalog, ensurePokemonDetail, warmBattleVisuals],
   )
@@ -1573,6 +1684,9 @@ export function CampaignPage() {
       rewardItems.forEach((item) => {
         addInventoryItem(item.itemId, item.amount)
       })
+      if (won && session.megaEnergyReward) {
+        addMegaEnergyForSpecies(session.megaEnergyReward.speciesId, session.megaEnergyReward.amount)
+      }
       updateCampaignProgress({
         won,
         battleType: session.kind,
@@ -1597,10 +1711,14 @@ export function CampaignPage() {
       }
 
       const refreshedSave = refreshSave()
+      const megaRewardText =
+        won && session.megaEnergyReward
+          ? ` + ${session.megaEnergyReward.amount} Energia Mega de ${session.megaEnergyReward.speciesDisplayName}`
+          : ''
       const resultText = won
         ? `${
             session.kind === 'training' ? 'Treino vencido' : 'Ginasio vencido'
-          }! ${formatRewards(rewardItems, itemCatalogById)}`
+          }! ${formatRewards(rewardItems, itemCatalogById)}${megaRewardText}`
         : session.state.winner === 'enemy'
           ? `${
               session.kind === 'training' ? 'Treino perdido' : 'Desafio perdido'
@@ -1611,6 +1729,7 @@ export function CampaignPage() {
         ...session,
         resultApplied: true,
         rewardItems,
+        megaEnergyReward: session.megaEnergyReward,
         resultText,
       })
       setSaveData(refreshedSave)
@@ -1833,10 +1952,11 @@ export function CampaignPage() {
 
     try {
       setBusyAction('training-battle')
-      const [playerTeam, enemyTeam] = await Promise.all([
+      const [playerTeam, enemyResult] = await Promise.all([
         buildPlayerRuntimeTeam([leader]),
         buildEnemyRuntimeTeam({ kind: 'training', referenceLevel: leader.level }),
       ])
+      const enemyTeam = enemyResult.team
       const typeChart = await buildTypeChart([...playerTeam, ...enemyTeam])
       setThirdPersonBattleView(true)
       setBattleSession({
@@ -1848,6 +1968,7 @@ export function CampaignPage() {
         resultApplied: false,
         resultText: null,
         rewardItems: [],
+        megaEnergyReward: null,
       })
       setMessage(null)
     } catch (error) {
@@ -1881,7 +2002,7 @@ export function CampaignPage() {
             Math.max(1, partyInstances.length),
         ),
       )
-      const [playerTeam, enemyTeam] = await Promise.all([
+      const [playerTeam, enemyResult] = await Promise.all([
         buildPlayerRuntimeTeam(partyInstances),
         buildEnemyRuntimeTeam({
           kind: 'gym',
@@ -1891,6 +2012,7 @@ export function CampaignPage() {
           type: gym.type,
         }),
       ])
+      const enemyTeam = enemyResult.team
       const typeChart = await buildTypeChart([...playerTeam, ...enemyTeam])
       setThirdPersonBattleView(true)
       setBattleSession({
@@ -1902,6 +2024,7 @@ export function CampaignPage() {
         resultApplied: false,
         resultText: null,
         rewardItems: [],
+        megaEnergyReward: enemyResult.megaEnergyReward,
       })
       setMessage(`Desafio iniciado contra ${gym.leader}.`)
     } catch (error) {
@@ -1923,11 +2046,12 @@ export function CampaignPage() {
         defenderSide === 'player'
           ? input.previousState.playerTeam[input.previousState.activePlayerIndex]
           : input.previousState.enemyTeam[input.previousState.activeEnemyIndex]
+      const battleDelay = (ms: number) => delay(ms / battleAnimationSpeed)
 
       setAnimationState({ side: input.attackerSide, phase: 'windup' })
-      await delay(100)
+      await battleDelay(100)
       setAnimationState({ side: input.attackerSide, phase: 'dash' })
-      await delay(120)
+      await battleDelay(120)
 
       const defenderTeam =
         defenderSide === 'player' ? input.nextState.playerTeam : input.nextState.enemyTeam
@@ -1948,16 +2072,16 @@ export function CampaignPage() {
       if (damage > 0) {
         setFlashSide(defenderSide)
         showDamage(defenderSide, `-${damage}`)
-        await delay(120)
+        await battleDelay(120)
         setFlashSide(null)
       } else if (missedTurn) {
         showDamage(defenderSide, 'Errou')
-        await delay(100)
+        await battleDelay(100)
       }
 
       setAnimationState(null)
     },
-    [showDamage],
+    [battleAnimationSpeed, showDamage],
   )
 
   const handleBattleMove = async (moveIndex: number) => {
@@ -2484,6 +2608,83 @@ export function CampaignPage() {
     setMessage('Save resetado para o modelo v2 da campanha.')
   }
 
+  const handleMegaEvolve = (
+    instance: CampaignPokemonInstance,
+    option: PokemonTransformOption,
+  ) => {
+    const cost = getMegaEvolutionCost(instance.megaEvolutionCount)
+    const energy = saveData.megaEnergyBySpecies[String(instance.speciesId)] ?? 0
+    if (energy < cost) {
+      setMessage(
+        `Energia Mega insuficiente para ${instance.displayName}. Precisa de ${cost}, voce tem ${energy}.`,
+      )
+      return
+    }
+
+    const nextSave = updateAbsoluteSave((current) => {
+      const currentInstance = current.pokemonBox[instance.instanceId]
+      if (!currentInstance) {
+        return current
+      }
+      const key = String(currentInstance.speciesId)
+      const currentEnergy = current.megaEnergyBySpecies[key] ?? 0
+      if (currentEnergy < cost) {
+        return current
+      }
+
+      return {
+        ...current,
+        megaEnergyBySpecies: {
+          ...current.megaEnergyBySpecies,
+          [key]: currentEnergy - cost,
+        },
+        pokemonBox: {
+          ...current.pokemonBox,
+          [instance.instanceId]: {
+            ...currentInstance,
+            megaEvolutionCount: currentInstance.megaEvolutionCount + 1,
+            activeMegaForm: {
+              id: option.id,
+              name: option.name,
+              displayName: option.displayName,
+              spriteUrl: option.spriteUrl,
+            },
+          },
+        },
+      }
+    })
+
+    setSaveData(nextSave)
+    setMessage(
+      `${instance.displayName} mega evoluiu para ${option.displayName}. Proximo custo: ${getMegaEvolutionCost(
+        instance.megaEvolutionCount + 1,
+      )}.`,
+    )
+  }
+
+  const handleRevertMegaEvolution = (instance: CampaignPokemonInstance) => {
+    const nextSave = updateAbsoluteSave((current) => {
+      const currentInstance = current.pokemonBox[instance.instanceId]
+      if (!currentInstance) {
+        return current
+      }
+
+      return {
+        ...current,
+        pokemonBox: {
+          ...current.pokemonBox,
+          [instance.instanceId]: {
+            ...currentInstance,
+            activeMegaForm: null,
+          },
+        },
+      }
+    })
+
+    setSaveData(nextSave)
+    setMessage(`${instance.displayName} voltou a forma normal. Mega evoluir de novo ficara mais barato.`)
+  }
+
   
 
   const renderPartyCard = (instance: CampaignPokemonInstance) => {
@@ -2494,6 +2695,8 @@ export function CampaignPage() {
     const canMoveDown = partyIndex >= 0 && partyIndex < saveData.partyInstanceIds.length - 1
     const isDragging = partyDragInstanceId === instance.instanceId
     const isDropTarget = partyDropTargetId === instance.instanceId && partyDragInstanceId !== instance.instanceId
+    const partySpriteUrl =
+      instance.activeMegaForm?.spriteUrl || getBattleThumbnailSpriteUrl(detail, fallbackSpriteUrl)
 
     return (
       <article
@@ -2515,12 +2718,13 @@ export function CampaignPage() {
 
         <div className="campaign-first-content-card">
           <img
-            src={getBattleThumbnailSpriteUrl(detail, fallbackSpriteUrl)}
-            alt={instance.displayName}
+            src={partySpriteUrl}
+            alt={instance.activeMegaForm?.displayName ?? instance.displayName}
             loading="lazy"
           />
-          <strong>{instance.displayName}</strong>
+          <strong>{instance.activeMegaForm?.displayName ?? instance.displayName}</strong>
           <small>Lv {instance.level} | HP {instance.currentHp}</small>
+          {instance.activeMegaForm ? <small>Mega ativa</small> : null}
           <small>{formatItemName(instance.ballUsed, itemCatalogById)}</small>
           <div className="campaign-mini-moves">
             {instance.currentMoveSet.map((move) => (
@@ -2611,7 +2815,16 @@ export function CampaignPage() {
     const partyIndex = saveData.partyInstanceIds.indexOf(instance.instanceId)
     const togglePartyLabel = inParty ? 'Tirar da party' : 'Adicionar a party'
     const fallbackSpriteUrl = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${instance.speciesId}.png`
-    const battleStats = detail ? getInstanceBattleStats(detail.baseStats, instance) : null
+    const megaOptions = megaOptionsBySpecies[instance.speciesId] ?? []
+    const megaEnergy = saveData.megaEnergyBySpecies[String(instance.speciesId)] ?? 0
+    const megaCost = getMegaEvolutionCost(instance.megaEvolutionCount)
+    const activeMegaOption = instance.activeMegaForm
+      ? megaOptions.find((option) => option.id === instance.activeMegaForm?.id) ?? null
+      : null
+    const displayedBaseStats = activeMegaOption?.baseStats ?? detail?.baseStats ?? null
+    const battleStats = displayedBaseStats
+      ? getInstanceBattleStats(displayedBaseStats, instance, instance.activeMegaForm ? 1.03 : 1)
+      : null
     const maxHp = battleStats?.hp ?? Math.max(instance.currentHp, 1)
     const hpRatio = hpPercent(instance.currentHp, maxHp)
     const xpToNextLevel = instance.level >= 50 ? 0 : getXpToNextLevel(instance.level)
@@ -2619,7 +2832,7 @@ export function CampaignPage() {
     const winRate = instance.battles > 0 ? Math.round((instance.wins / instance.battles) * 100) : 0
     const rarityKey = getBoxRarityKey(detail)
     const rarityLabel = detail ? getBoxRarityLabel(rarityKey) : 'Analisando'
-    const typeEntries = detail?.types ?? []
+    const typeEntries = activeMegaOption?.types ?? detail?.types ?? []
     const statEntries = battleStats
       ? [
           { label: 'HP', value: battleStats.hp },
@@ -2702,6 +2915,9 @@ export function CampaignPage() {
             <span className={`campaign-box-status-chip rarity ${detail ? rarityKey : 'common'}`}>
               {rarityLabel}
             </span>
+            {instance.activeMegaForm ? (
+              <span className="campaign-box-status-chip mega">Mega ativa</span>
+            ) : null}
             {instance.isStarter ? (
               <span className="campaign-box-status-chip starter">Starter</span>
             ) : null}
@@ -2709,12 +2925,12 @@ export function CampaignPage() {
 
           <div className="campaign-box-identity">
             <img
-              src={detail?.spriteUrl ?? fallbackSpriteUrl}
-              alt={instance.displayName}
+              src={instance.activeMegaForm?.spriteUrl || detail?.spriteUrl || fallbackSpriteUrl}
+              alt={instance.activeMegaForm?.displayName ?? instance.displayName}
               loading="lazy"
             />
             <div className="campaign-box-copy">
-              <strong>{instance.displayName}</strong>
+              <strong>{instance.activeMegaForm?.displayName ?? instance.displayName}</strong>
               <small>
                 #{String(instance.speciesId).padStart(3, '0')} • Lv {instance.level} •{' '}
                 {formatItemName(instance.ballUsed, itemCatalogById)}
@@ -2749,6 +2965,42 @@ export function CampaignPage() {
               </span>
             ))}
           </div>
+          {megaOptions.length > 0 ? (
+            <div className="campaign-mega-panel">
+              <div className="campaign-box-progress-head">
+                <span>Energia Mega</span>
+                <strong>{megaEnergy}</strong>
+              </div>
+              <small>
+                {instance.activeMegaForm
+                  ? `Forma ativa: ${activeMegaOption?.displayName ?? instance.activeMegaForm.displayName}`
+                  : `Custo para Mega Evoluir: ${megaCost}`}
+              </small>
+              <div className="campaign-mega-actions">
+                {instance.activeMegaForm ? (
+                  <button
+                    type="button"
+                    className="ghost-button campaign-retro-button campaign-mega-button"
+                    onClick={() => handleRevertMegaEvolution(instance)}
+                  >
+                    Reverter
+                  </button>
+                ) : (
+                  megaOptions.map((option) => (
+                    <button
+                      key={`${instance.instanceId}-${option.id}`}
+                      type="button"
+                      className="inline-button campaign-retro-button campaign-mega-button"
+                      disabled={megaEnergy < megaCost}
+                      onClick={() => handleMegaEvolve(instance, option)}
+                    >
+                      Mega {option.label}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="campaign-box-column campaign-box-actions-column">
@@ -2918,8 +3170,8 @@ export function CampaignPage() {
                 </div>
               </section>
 
-              {battleSession ? (
-                <div className="drawer-overlay campaign-battle-modal-overlay">
+              {battleSession ? createPortal(
+                <div className="drawer-overlay campaign-battle-modal-overlay" style={battleAnimationStyle}>
                   <section
                     className="drawer-panel campaign-battle-modal"
                     role="dialog"
@@ -2938,6 +3190,19 @@ export function CampaignPage() {
                         </h2>
                       </div>
                       <div className="campaign-battle-modal-actions">
+                        <div className="battle-speed-control" aria-label="Velocidade da animacao">
+                          {BATTLE_ANIMATION_SPEEDS.map((speed) => (
+                            <button
+                              key={speed}
+                              type="button"
+                              className={`battle-speed-button${battleAnimationSpeed === speed ? ' active' : ''}`}
+                              onClick={() => setBattleAnimationSpeed(speed)}
+                              aria-pressed={battleAnimationSpeed === speed}
+                            >
+                              {speed}x
+                            </button>
+                          ))}
+                        </div>
                         <button
                           type="button"
                           className={`inline-button battle-view-toggle campaign-retro-button${
@@ -3299,7 +3564,8 @@ export function CampaignPage() {
                       </section>
                     </section>
                   </section>
-                </div>
+                </div>,
+                document.body,
               ) : null}
 
               {section === 'hub' ? (

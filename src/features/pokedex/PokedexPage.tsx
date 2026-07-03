@@ -496,19 +496,6 @@ export function PokedexPage() {
     })
   }, [])
 
-  const handleOpenWorldMap = useCallback(() => {
-    const docWithTransition = document as Document & {
-      startViewTransition?: (callback: () => void) => void
-    }
-    if (typeof docWithTransition.startViewTransition === 'function') {
-      docWithTransition.startViewTransition(() => {
-        navigate('/world-map')
-      })
-      return
-    }
-    navigate('/world-map')
-  }, [navigate])
-
   useEffect(() => {
     const pendingPreviewIds = visibleItems
       .map((item) => item.id)
@@ -673,18 +660,6 @@ export function PokedexPage() {
                 </button>
 
                 <div className="pokedex-hero-actions pokedex-console-dropdown" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="pokedex-hero-action worldmap-launch-button"
-                    onClick={handleOpenWorldMap}
-                    aria-label="Abrir mapa do mundo"
-                  >
-                    <span className="pokedex-hero-action-label">Mapa do Mundo</span>
-                    <span className="pokedex-hero-action-icon">
-                      <PokedexHeroActionIcon icon="pin" />
-                    </span>
-                  </button>
                   <button
                     type="button"
                     role="menuitem"

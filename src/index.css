@@ -3416,42 +3416,42 @@ body.pokedex-layout-lock {
 
 .battle-sprite-wrap.thirdperson-player.windup {
   transform: translateX(-12px) translateY(8px) scale(1.03);
-  transition: transform 110ms ease;
+  transition: transform var(--battle-windup-duration, 110ms) ease;
 }
 
 .battle-sprite-wrap.thirdperson-enemy.windup {
   transform: translateX(8px) translateY(2px) scale(1.04);
-  transition: transform 110ms ease;
+  transition: transform var(--battle-windup-duration, 110ms) ease;
 }
 
 .battle-sprite-wrap.thirdperson-player.dash {
   transform: translateX(262px) translateY(-60px) scale(0.7);
-  transition: transform 170ms ease;
+  transition: transform var(--battle-dash-duration, 170ms) ease;
 }
 
 .battle-sprite-wrap.thirdperson-enemy.dash {
   transform: translateX(-234px) translateY(62px) scale(1.3);
-  transition: transform 170ms ease;
+  transition: transform var(--battle-dash-duration, 170ms) ease;
 }
 
 .battle-sprite-wrap.left.windup {
   transform: translateX(-26px);
-  transition: transform 110ms ease;
+  transition: transform var(--battle-windup-duration, 110ms) ease;
 }
 
 .battle-sprite-wrap.right.windup {
   transform: translateX(26px);
-  transition: transform 110ms ease;
+  transition: transform var(--battle-windup-duration, 110ms) ease;
 }
 
 .battle-sprite-wrap.left.dash {
   transform: translateX(30px);
-  transition: transform 170ms ease;
+  transition: transform var(--battle-dash-duration, 170ms) ease;
 }
 
 .battle-sprite-wrap.right.dash {
   transform: translateX(-30px);
-  transition: transform 170ms ease;
+  transition: transform var(--battle-dash-duration, 170ms) ease;
 }
 
 .battle-sprite-wrap.hit img {
@@ -3509,6 +3509,42 @@ body.pokedex-layout-lock {
   border-color: #ffdf94;
   background: rgba(88, 57, 6, 0.84);
   color: #fff2ca;
+}
+
+.battle-speed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border: 2px solid rgba(188, 238, 255, 0.44);
+  border-radius: 10px;
+  background: rgba(10, 31, 48, 0.58);
+  padding: 0.18rem;
+}
+
+.battle-speed-button {
+  min-width: 38px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #dff7ff;
+  font: inherit;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.battle-speed-button:hover,
+.battle-speed-button:focus-visible {
+  outline: 2px solid rgba(140, 228, 255, 0.72);
+  outline-offset: 1px;
+}
+
+.battle-speed-button.active {
+  background: linear-gradient(180deg, #f3fbff, #bfefff);
+  color: #12344d;
+  box-shadow: 0 2px 0 rgba(4, 18, 31, 0.26);
 }
 
 .battle-turn-info {
@@ -3937,195 +3973,6 @@ body.pokedex-layout-lock {
 .pokedex-hero-action:focus-visible .pokedex-hero-action-icon .pokedex-hero-action-pin {
   fill: #fff;
   stroke: none;
-}
-
-.worldmap-launch-button {
-  view-transition-name: worldmap-stage;
-}
-
-body.worldmap-mode {
-  overflow: hidden;
-}
-
-.worldmap-fullscreen {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100dvh;
-  margin: 0;
-  padding: 0;
-  z-index: 30;
-}
-
-.worldmap-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  background:
-    radial-gradient(circle at 14% 16%, rgba(71, 185, 216, 0.26), transparent 40%),
-    radial-gradient(circle at 84% 20%, rgba(65, 138, 182, 0.24), transparent 38%),
-    #081d2b;
-  view-transition-name: worldmap-stage;
-  overflow: hidden;
-}
-
-.worldmap-stage.entering {
-  animation: worldmap-enter 0.56s cubic-bezier(0.2, 0.9, 0.2, 1);
-}
-
-.worldmap-toolbar {
-  position: absolute;
-  left: 1rem;
-  top: 1rem;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.46rem;
-  border: 2px solid #194866;
-  border-radius: 10px;
-  padding: 0.38rem 0.5rem;
-  background: rgba(12, 43, 62, 0.8);
-  backdrop-filter: blur(6px);
-}
-
-.worldmap-toolbar p {
-  font-size: 0.7rem;
-  color: #dbf3ff;
-}
-
-.worldmap-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.32rem;
-}
-
-.worldmap-action {
-  margin-top: 0;
-  min-width: 44px;
-  border-color: #4ca5d0;
-  background: rgba(18, 72, 102, 0.88);
-  color: #e4f8ff;
-  padding: 0.3rem 0.42rem;
-}
-
-.worldmap-exit-button {
-  position: absolute;
-  right: 1rem;
-  top: 1rem;
-  z-index: 2;
-  margin-top: 0;
-  border-color: #efbac3;
-  background: rgba(147, 32, 45, 0.88);
-  color: #fff2f4;
-  padding: 0.34rem 0.58rem;
-}
-
-.worldmap-viewport {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  background: #0d2231;
-  overflow: hidden;
-}
-
-.worldmap-viewport .openseadragon-container {
-  width: 100% !important;
-  height: 100% !important;
-}
-
-.worldmap-loading {
-  position: absolute;
-  inset: auto 0 0;
-  margin: 0;
-  padding: 0.34rem 0.5rem;
-  background: rgba(8, 25, 36, 0.74);
-  color: #d2f6ff;
-  font-size: 0.68rem;
-}
-
-.worldmap-fallback {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(680px, calc(100vw - 2rem));
-  border: 2px solid #194866;
-  border-radius: 10px;
-  background: rgba(11, 35, 50, 0.94);
-  padding: 0.72rem;
-  display: grid;
-  gap: 0.42rem;
-  z-index: 1;
-}
-
-.worldmap-fallback h2 {
-  font-size: 0.82rem;
-  color: #ddf4ff;
-}
-
-.worldmap-fallback p {
-  font-size: 0.68rem;
-  color: #b7def2;
-}
-
-.worldmap-fallback code {
-  width: fit-content;
-  border: 2px solid #306788;
-  border-radius: 8px;
-  background: #103146;
-  color: #a9e5ff;
-  padding: 0.28rem 0.4rem;
-  font-family: 'Fira Code', 'Consolas', monospace;
-  font-size: 0.7rem;
-}
-
-.worldmap-fallback .inline-button {
-  margin-top: 0.12rem;
-  width: fit-content;
-}
-
-@keyframes worldmap-enter {
-  from {
-    transform: scale(0.84);
-    opacity: 0;
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-::view-transition-old(worldmap-stage),
-::view-transition-new(worldmap-stage) {
-  border-radius: 14px;
-}
-
-::view-transition-old(worldmap-stage) {
-  animation: worldmap-old 0.5s ease both;
-}
-
-::view-transition-new(worldmap-stage) {
-  animation: worldmap-new 0.56s cubic-bezier(0.2, 0.9, 0.2, 1) both;
-}
-
-@keyframes worldmap-old {
-  to {
-    opacity: 0;
-    transform: scale(1.12);
-  }
-}
-
-@keyframes worldmap-new {
-  from {
-    opacity: 0.2;
-    transform: scale(0.06);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
 }
 
 .campaign-shell,
@@ -4732,23 +4579,6 @@ body.worldmap-mode {
     padding-left: min(12rem, 42vw);
   }
 
-  .worldmap-toolbar {
-    left: 0.6rem;
-    top: 0.6rem;
-    max-width: calc(100vw - 5rem);
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .worldmap-toolbar-actions {
-    justify-content: flex-start;
-  }
-
-  .worldmap-exit-button {
-    right: 0.6rem;
-    top: 0.6rem;
-  }
-
   .hero-copy h1 {
     letter-spacing: 0.16em;
   }
@@ -5169,6 +4999,12 @@ body.worldmap-mode {
   color: #38468a;
 }
 
+.campaign-box-status-chip.mega {
+  background: linear-gradient(180deg, #fff2c7, #ffd67a);
+  border-color: #d99a28;
+  color: #704500;
+}
+
 .campaign-box-identity {
   display: flex;
   flex-direction: column;
@@ -5224,6 +5060,37 @@ body.worldmap-mode {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.35rem;
 
+}
+
+.campaign-mega-panel {
+  margin-top: 0.65rem;
+  border: 2px solid rgba(217, 154, 40, 0.56);
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 10% 20%, rgba(255, 255, 255, 0.62), transparent 28%),
+    linear-gradient(145deg, #fff9dd, #ffe4a3);
+  color: #614000;
+  padding: 0.58rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.campaign-mega-panel small {
+  color: #785015;
+  font-size: 0.68rem;
+}
+
+.campaign-mega-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.campaign-mega-button {
+  min-height: 34px;
+  margin-top: 0;
+  padding: 0.32rem 0.58rem;
+  font-size: 0.68rem;
 }
 
 .campaign-box-move-chip {
@@ -5809,7 +5676,8 @@ body.worldmap-mode {
 
 .campaign-battle-modal-overlay {
   padding: 1rem;
-  z-index: 45;
+  z-index: 220;
+  isolation: isolate;
 }
 
 .campaign-battle-modal {
@@ -5910,7 +5778,16 @@ body.worldmap-mode {
 
 .campaign-battle-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  align-items: stretch;
   gap: 0.62rem;
+}
+
+.campaign-battle-log-panel {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-content: start;
 }
 
 .campaign-battle-support {
@@ -5926,8 +5803,10 @@ body.worldmap-mode {
 
 .battle-log-scroll {
   display: grid;
+  align-content: start;
   gap: 0.22rem;
-  max-height: 220px;
+  min-height: 0;
+  max-height: none;
   overflow: auto;
 }
 

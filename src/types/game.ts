@@ -2,7 +2,7 @@ import type { BattleMove } from './battle'
 
 export const TEAM_LIMIT = 6
 export const BOX_LIMIT = 300
-export const DAILY_ENCOUNTER_LIMIT = 40
+export const DAILY_ENCOUNTER_LIMIT = 100
 
 export const BALL_ITEM_IDS = [
   'master-ball',
@@ -103,6 +103,15 @@ export interface CampaignPokemonInstance {
   currentMoveSet: BattleMove[]
   blockedMoveIds: number[]
   pendingMoveOffers: PendingMoveOffer[]
+  megaEvolutionCount: number
+  activeMegaForm: ActiveMegaForm | null
+}
+
+export interface ActiveMegaForm {
+  id: number
+  name: string
+  displayName: string
+  spriteUrl: string
 }
 
 export interface DailyEncounterState {
@@ -119,6 +128,7 @@ export interface AbsoluteSaveData {
   inventory: InventoryState
   campaign: CampaignProgressState
   dailyEncounterState: DailyEncounterState
+  megaEnergyBySpecies: Record<string, number>
 }
 
 export interface SpeciesCollectionSummary {

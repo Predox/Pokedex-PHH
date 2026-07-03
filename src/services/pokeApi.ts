@@ -16,6 +16,7 @@ import type {
   PokemonBaseStats,
   PokemonDetail,
   PokemonAssetPack,
+  PokemonMegaCandidate,
   PokemonTransformOption,
   PokemonLoreSections,
   PokemonPreview,
@@ -1214,6 +1215,38 @@ export async function getPokemonMegaTransformOptions(
 
   pokemonMegaOptionsCache.set(speciesId, options)
   return options
+}
+
+export async function getMegaPokemonCandidatesByType(
+  typeName: string,
+): Promise<PokemonMegaCandidate[]> {
+  const pokemonNames = Array.from(await getPokemonNamesByType(typeName))
+  const megaNames = pokemonNames.filter((name) => name.includes('-mega'))
+
+  const candidates = await Promise.all(
+    megaNames.map(async (name) => {
+      const pokemon = await fetchJson<PokemonResponse>(`/pokemon/${name}`)
+      const speciesId = parseIdFromResourceUrl(pokemon.species.url)
+      const assetPack = mapPokemonToAssetPack(pokemon)
+
+      return {
+        id: pokemon.id,
+        name: pokemon.name,
+        displayName: toDisplayName(pokemon.name),
+        speciesId,
+        speciesName: pokemon.species.name,
+        speciesDisplayName: toDisplayName(pokemon.species.name),
+        spriteUrl:
+          assetPack.showdownFrontSpriteUrl ??
+          assetPack.animatedFrontSpriteUrl ??
+          assetPack.defaultFrontSpriteUrl ??
+          assetPack.officialArtworkUrl ??
+          fallbackSpriteFromPokemon(pokemon),
+      } satisfies PokemonMegaCandidate
+    }),
+  )
+
+  return candidates.sort((left, right) => left.displayName.localeCompare(right.displayName))
 }
 
 export async function getPokemonAssetPack(

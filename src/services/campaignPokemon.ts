@@ -108,6 +108,8 @@ export async function createCampaignPokemonInstance(input: {
     currentMoveSet,
     blockedMoveIds: [],
     pendingMoveOffers: [],
+    megaEvolutionCount: 0,
+    activeMegaForm: null,
   }
 }
 
@@ -361,8 +363,8 @@ export function buildStarterLikeProgress(level: number): PokemonProgress {
 export async function restorePokemonInstanceHp(
   instance: CampaignPokemonInstance,
 ): Promise<CampaignPokemonInstance> {
-  const detail = await getPokemonDetail(instance.speciesId)
-  const stats = getInstanceBattleStats(detail.baseStats, instance)
+  const detail = await getPokemonDetail(instance.activeMegaForm?.name ?? instance.speciesId)
+  const stats = getInstanceBattleStats(detail.baseStats, instance, instance.activeMegaForm ? 1.03 : 1)
   return {
     ...instance,
     currentHp: stats.hp,

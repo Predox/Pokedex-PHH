@@ -132,6 +132,16 @@ export interface PokemonTransformOption {
   baseStats: PokemonBaseStats
 }
 
+export interface PokemonMegaCandidate {
+  id: number
+  name: string
+  displayName: string
+  speciesId: number
+  speciesName: string
+  speciesDisplayName: string
+  spriteUrl: string
+}
+
 export interface LearnableLevelMove {
   id: number
   name: string
